@@ -1,0 +1,43 @@
+name: 'github-agent'
+description: 'AI PR reviewer, doc sync, and learning loop powered by Flue'
+inputs:
+  mode:
+    description: 'review | learn | docs | auto'
+    default: 'auto'
+  model:
+    description: 'Model override'
+    required: false
+  github-token:
+    description: 'Token override; defaults to github.token in env expression'
+    required: false
+  opencode-api-key:
+    description: 'OpenCode Zen API key'
+    required: false
+runs:
+  using: 'composite'
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - shell: bash
+      working-directory: ${{ github.action_path }}
+      run: corepack enable
+    - shell: bash
+      working-directory: ${{ github.action_path }}
+      run: pnpm install --prod --frozen-lockfile
+    - shell: bash
+      working-directory: ${{ github.workspace }}
+      run: node "${{ github.action_path }}/scripts/run.mjs"
+      env:
+        GH_TOKEN: ${{ inputs.github-token || github.token }}
+        OPENCODE_API_KEY: ${{ inputs.opencode-api-key }}
+        AGENT_MODE: ${{ inputs.mode }}
+        AGENT_MODEL: ${{ inputs.model }}
+        AGENT_WORKSPACE: ${{ github.workspace }}
+        AGENT_ACTION_PATH: ${{ github.action_path }}
+        GITHUB_EVENT_PATH: ${{ github.event_path }}
+        GITHUB_EVENT_NAME: ${{ github.event_name }}
+        GITHUB_REPOSITORY: ${{ github.repository }}

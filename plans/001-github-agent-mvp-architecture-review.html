@@ -1,0 +1,1297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GitHub Agent MVP Architecture Review</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #12110f;
+      --bg-elevated: #1d1914;
+      --bg-panel: rgba(29, 25, 20, 0.9);
+      --bg-panel-strong: rgba(35, 30, 24, 0.96);
+      --line: rgba(204, 190, 166, 0.22);
+      --line-strong: rgba(204, 190, 166, 0.38);
+      --text: #f4efe7;
+      --muted: #c7baa5;
+      --soft: #948672;
+      --accent: #48d5b5;
+      --accent-2: #e7b45a;
+      --accent-3: #7bd88f;
+      --warn: #f2c14e;
+      --risk: #ff8f70;
+      --shadow: 0 24px 80px rgba(8, 6, 4, 0.5);
+      --radius: 8px;
+      --radius-sm: 8px;
+      --content: 1200px;
+      --nav-w: 280px;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Avenir Next", "Gill Sans", "Trebuchet MS", sans-serif;
+      background:
+        linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+        linear-gradient(180deg, #12110f 0%, #17130f 100%);
+      background-size: 28px 28px, 28px 28px, auto;
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    a { color: inherit; }
+
+    .shell {
+      display: grid;
+      grid-template-columns: minmax(220px, var(--nav-w)) minmax(0, 1fr);
+      min-height: 100vh;
+    }
+
+    .sidebar {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      padding: 28px 22px;
+      border-right: 1px solid var(--line);
+      background: rgba(16, 13, 10, 0.9);
+      backdrop-filter: blur(18px);
+    }
+
+    .brand {
+      margin-bottom: 24px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .eyebrow {
+      display: inline-block;
+      padding: 6px 10px;
+      border: 1px solid rgba(125, 211, 252, 0.24);
+      border-radius: 8px;
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent);
+      background: rgba(56, 189, 248, 0.08);
+    }
+
+    .brand h1 {
+      margin: 14px 0 8px;
+      font-size: 28px;
+      line-height: 1.1;
+    }
+
+    .brand p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .nav {
+      display: grid;
+      gap: 8px;
+      margin-top: 22px;
+    }
+
+    .nav a {
+      text-decoration: none;
+      color: var(--muted);
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      transition: 160ms ease;
+      font-size: 14px;
+      line-height: 1.35;
+    }
+
+    .nav a:hover,
+    .nav a.active {
+      color: var(--text);
+      border-color: var(--line);
+      background: rgba(148, 163, 184, 0.08);
+    }
+
+    .sidebar-meta {
+      position: absolute;
+      left: 22px;
+      right: 22px;
+      bottom: 24px;
+      padding-top: 18px;
+      border-top: 1px solid var(--line);
+      color: var(--soft);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .main {
+      padding: 28px;
+    }
+
+    .deck {
+      max-width: var(--content);
+      margin: 0 auto;
+      display: grid;
+      gap: 26px;
+    }
+
+    .slide {
+      position: relative;
+      overflow: hidden;
+      min-height: calc(100vh - 56px);
+      padding: 32px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.025), rgba(255, 255, 255, 0)),
+        var(--bg-panel);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(12px);
+      display: grid;
+      align-content: start;
+      gap: 22px;
+      scroll-margin-top: 20px;
+    }
+
+    .slide::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background:
+        linear-gradient(90deg, rgba(72, 213, 181, 0.06), transparent 30%),
+        linear-gradient(180deg, transparent, rgba(231, 180, 90, 0.035));
+      pointer-events: none;
+    }
+
+    .slide-header {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      justify-content: space-between;
+      gap: 18px;
+      align-items: flex-start;
+    }
+
+    .slide-id {
+      flex: 0 0 auto;
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      color: var(--soft);
+      font-size: 12px;
+      background: rgba(18, 17, 15, 0.62);
+    }
+
+    .slide h2 {
+      margin: 0;
+      font-size: clamp(28px, 3.4vw, 42px);
+      line-height: 1.05;
+      max-width: 12ch;
+    }
+
+    .lede {
+      margin: 10px 0 0;
+      max-width: 72ch;
+      color: var(--muted);
+      font-size: 17px;
+      line-height: 1.6;
+    }
+
+    .grid-2, .grid-3, .grid-4 {
+      position: relative;
+      z-index: 1;
+      display: grid;
+      gap: 16px;
+    }
+
+    .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+    .panel {
+      background: var(--bg-panel-strong);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      padding: 18px;
+      min-width: 0;
+    }
+
+    .panel h3,
+    .panel h4 {
+      margin: 0 0 10px;
+      font-size: 16px;
+      line-height: 1.3;
+    }
+
+    .panel p,
+    .panel li,
+    .panel td,
+    .panel th {
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.55;
+    }
+
+    .panel strong,
+    .callout strong,
+    .metric strong { color: var(--text); }
+
+    .kpis {
+      position: relative;
+      z-index: 1;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .metric {
+      padding: 18px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--line);
+      background: rgba(18, 17, 15, 0.68);
+    }
+
+    .metric .label {
+      display: block;
+      color: var(--soft);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 8px;
+    }
+
+    .metric .value {
+      font-size: 24px;
+      line-height: 1.1;
+      margin-bottom: 8px;
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: rgba(18, 17, 15, 0.54);
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 8px;
+      background: var(--accent);
+      box-shadow: 0 0 0 4px rgba(125, 211, 252, 0.14);
+    }
+
+    ul.clean {
+      margin: 0;
+      padding-left: 18px;
+    }
+
+    .callout {
+      position: relative;
+      z-index: 1;
+      padding: 16px 18px;
+      border-left: 3px solid var(--accent);
+      border-radius: 8px;
+      background: rgba(56, 189, 248, 0.08);
+      color: var(--muted);
+      font-size: 15px;
+      line-height: 1.6;
+    }
+
+    .callout.warn {
+      border-left-color: var(--warn);
+      background: rgba(251, 191, 36, 0.08);
+    }
+
+    .callout.risk {
+      border-left-color: var(--risk);
+      background: rgba(244, 114, 182, 0.08);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    th, td {
+      padding: 12px 10px;
+      vertical-align: top;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+    }
+
+    th {
+      color: var(--text);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      color: var(--accent-2);
+      background: rgba(18, 17, 15, 0.82);
+      padding: 2px 6px;
+      border-radius: 6px;
+      border: 1px solid rgba(148, 163, 184, 0.18);
+    }
+
+    pre {
+      margin: 0;
+      overflow: auto;
+      padding: 16px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: #14110f;
+      color: #efe6d8;
+      font-size: 13px;
+      line-height: 1.55;
+    }
+
+    .stage-list {
+      display: grid;
+      gap: 10px;
+    }
+
+    .stage {
+      display: grid;
+      grid-template-columns: 32px minmax(0, 1fr);
+      gap: 12px;
+      align-items: start;
+      padding: 12px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: rgba(18, 17, 15, 0.6);
+    }
+
+    .stage-num {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      color: var(--text);
+      background: linear-gradient(180deg, rgba(72,213,181,0.26), rgba(59,130,246,0.18));
+      border: 1px solid rgba(125, 211, 252, 0.28);
+    }
+
+    .diagram {
+      width: 100%;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: rgba(18, 17, 15, 0.82);
+      padding: 10px;
+    }
+
+    svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 10px;
+      color: var(--soft);
+      font-size: 12px;
+    }
+
+    .legend span {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .legend i {
+      width: 18px;
+      height: 8px;
+      border-radius: 8px;
+      display: inline-block;
+    }
+
+    .footer {
+      position: fixed;
+      right: 20px;
+      bottom: 18px;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      padding: 10px 14px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: rgba(16, 13, 10, 0.9);
+      backdrop-filter: blur(12px);
+      color: var(--muted);
+      font-size: 13px;
+      z-index: 10;
+    }
+
+    .footer button {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: rgba(18, 17, 15, 0.86);
+      color: var(--text);
+      border-radius: 8px;
+      width: 34px;
+      height: 34px;
+      font-size: 16px;
+      cursor: pointer;
+    }
+
+    .footer button:hover { border-color: var(--line-strong); }
+
+    @media (max-width: 1100px) {
+      .shell { grid-template-columns: 1fr; }
+      .sidebar {
+        position: relative;
+        height: auto;
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .sidebar-meta {
+        position: static;
+        margin-top: 20px;
+      }
+      .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    @media (max-width: 760px) {
+      .main { padding: 16px; }
+      .slide { min-height: auto; padding: 22px; }
+      .grid-2, .grid-3, .grid-4, .kpis { grid-template-columns: 1fr; }
+      .slide-header { flex-direction: column; }
+      .footer { left: 16px; right: 16px; justify-content: center; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="eyebrow">Architecture Review</span>
+        <h1>GitHub Agent MVP</h1>
+        <p>Single-file review artifact for the plan in <code>plans/001-github-agent-mvp.md</code>. Focus: control flow, trust boundaries, file touch points, and delivery sequence.</p>
+      </div>
+      <nav class="nav" id="nav">
+        <a href="#s1">1. Review frame</a>
+        <a href="#s2">2. System shape</a>
+        <a href="#s3">3. GitHub triggers</a>
+        <a href="#s4">4. Review pipeline</a>
+        <a href="#s5">5. Agents and lenses</a>
+        <a href="#s6">6. Permissions split</a>
+        <a href="#s7">7. Learning loop</a>
+        <a href="#s8">8. Files and config</a>
+        <a href="#s9">9. Failures and guardrails</a>
+        <a href="#s10">10. Decisions and risks</a>
+        <a href="#s11">11. Delivery phases</a>
+      </nav>
+      <div class="sidebar-meta">
+        Source basis: the MVP implementation plan only.<br>
+        Mode: internal engineering review, not product marketing.<br>
+        Keys: <code>J</code>/<code>K</code> or arrows navigate.
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="deck">
+        <section class="slide" id="s1">
+          <div class="slide-header">
+            <div>
+              <div class="eyebrow">Slide 1</div>
+              <h2>The MVP is a two-job GitHub Action with strict write boundaries</h2>
+              <p class="lede">The plan is not “an agent that comments on PRs.” It is a reusable GitHub Action built on Flue, with one workflow for review and a separate post-merge workflow for learning. The critical architectural decision is that only the learning job can write repository content, and it never executes unmerged PR code.</p>
+            </div>
+            <div class="slide-id">Review Frame</div>
+          </div>
+
+          <div class="kpis">
+            <div class="metric">
+              <span class="label">Primary runtime</span>
+              <div class="value">Flue</div>
+              <div>TypeScript workflows own orchestration; agents do bounded analysis.</div>
+            </div>
+            <div class="metric">
+              <span class="label">Review lenses</span>
+              <div class="value">5</div>
+              <div>Security, correctness, maintainability, tests, and docs run as specialized subagents.</div>
+            </div>
+            <div class="metric">
+              <span class="label">Execution contexts</span>
+              <div class="value">2</div>
+              <div>PR review and merged-PR learning are intentionally split.</div>
+            </div>
+            <div class="metric">
+              <span class="label">Writable paths</span>
+              <div class="value">3</div>
+              <div><code>.agents/skills/**</code>, <code>AGENTS.md</code>, <code>CLAUDE.md</code> only.</div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="panel">
+              <h3>Communication job</h3>
+              <p>By the end, engineering reviewers should understand why the GitHub Agent MVP is structured as a deterministic workflow shell around bounded agents, because that is what keeps GitHub-side effects reviewable, testable, and permission-safe.</p>
+            </div>
+            <div class="panel">
+              <h3>Architecture readout</h3>
+              <div class="chips">
+                <span class="chip"><span class="dot"></span>Reusable action, not app server</span>
+                <span class="chip"><span class="dot"></span>Whole-diff review by default</span>
+                <span class="chip"><span class="dot"></span>Judge pass on by default</span>
+                <span class="chip"><span class="dot"></span>Learning never auto-merges</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="callout">
+            <strong>Core review question:</strong> does the design keep orchestration, permission handling, and repository writes in deterministic code while still giving the agents enough context to do useful review work? The plan’s answer is yes, provided the job split and path allowlist remain intact.
+          </div>
+        </section>
+
+        <section class="slide" id="s2">
+          <div class="slide-header">
+            <div>
+              <div class="eyebrow">Slide 2</div>
+              <h2>System shape is workflow-as-code around bounded agent workers</h2>
+              <p class="lede">The reusable action installs its own runtime inside <code>AGENT_ACTION_PATH</code>, reads the consumer repository from <code>AGENT_WORKSPACE</code>, dispatches a Flue workflow, and posts results back to GitHub. Orchestration, retries, validation, and posting never live inside prompts.</p>
+            </div>
+            <div class="slide-id">System Shape</div>
+          </div>
+
+          <div class="diagram">
+            <svg viewBox="0 0 1140 460" role="img" aria-label="System architecture diagram">
+              <defs>
+                <linearGradient id="edge" x1="0%" x2="100%">
+                  <stop offset="0%" stop-color="#48d5b5" stop-opacity="0.7"/>
+                  <stop offset="100%" stop-color="#7bd88f" stop-opacity="0.7"/>
+                </linearGradient>
+              </defs>
+              <rect x="18" y="84" width="190" height="110" rx="18" fill="#1a1713" stroke="rgba(204,190,166,0.35)"/>
+              <text x="113" y="124" text-anchor="middle" fill="#f4efe7" font-size="24" font-weight="700">GitHub Event</text>
+              <text x="113" y="152" text-anchor="middle" fill="#c7baa5" font-size="15">pull_request opened / sync /</text>
+              <text x="113" y="174" text-anchor="middle" fill="#c7baa5" font-size="15">reopened / closed+merged</text>
+
+              <rect x="252" y="58" width="232" height="162" rx="20" fill="#211b16" stroke="rgba(72,213,181,0.35)"/>
+              <text x="368" y="100" text-anchor="middle" fill="#f4efe7" font-size="24" font-weight="700">Reusable Action</text>
+              <text x="368" y="130" text-anchor="middle" fill="#c7baa5" font-size="15">action.yml</text>
+              <text x="368" y="152" text-anchor="middle" fill="#c7baa5" font-size="15">installs runtime in AGENT_ACTION_PATH</text>
+              <text x="368" y="174" text-anchor="middle" fill="#c7baa5" font-size="15">runs scripts/run.mjs</text>
+
+              <rect x="528" y="58" width="258" height="162" rx="20" fill="#1a2219" stroke="rgba(123,216,143,0.35)"/>
+              <text x="657" y="100" text-anchor="middle" fill="#f4efe7" font-size="24" font-weight="700">Dispatcher + Flue</text>
+              <text x="657" y="130" text-anchor="middle" fill="#c7baa5" font-size="15">scripts/run.ts chooses workflow</text>
+              <text x="657" y="152" text-anchor="middle" fill="#c7baa5" font-size="15">flue run pr-review | post-merge-learn</text>
+              <text x="657" y="174" text-anchor="middle" fill="#c7baa5" font-size="15">local() sandbox rooted in AGENT_WORKSPACE</text>
+
+              <rect x="830" y="32" width="290" height="214" rx="22" fill="#131d35" stroke="rgba(204,190,166,0.38)"/>
+              <text x="975" y="72" text-anchor="middle" fill="#f4efe7" font-size="24" font-weight="700">Workflow-as-Code Core</text>
+              <rect x="854" y="95" width="242" height="44" rx="12" fill="#151310" stroke="rgba(204,190,166,0.24)"/>
+              <text x="975" y="123" text-anchor="middle" fill="#efe6d8" font-size="15">Precheck, diff parsing, skip logic</text>
+              <rect x="854" y="149" width="242" height="44" rx="12" fill="#151310" stroke="rgba(204,190,166,0.24)"/>
+              <text x="975" y="177" text-anchor="middle" fill="#efe6d8" font-size="15">Fan-out, judge, dedupe, validation</text>
+              <rect x="854" y="203" width="242" height="44" rx="12" fill="#151310" stroke="rgba(204,190,166,0.24)"/>
+              <text x="975" y="231" text-anchor="middle" fill="#efe6d8" font-size="15">GitHub post path and PR-opening tools</text>
+
+              <rect x="528" y="292" width="258" height="118" rx="20" fill="#1a1713" stroke="rgba(204,190,166,0.35)"/>
+              <text x="657" y="332" text-anchor="middle" fill="#f4efe7" font-size="22" font-weight="700">Consumer Repo</text>
+              <text x="657" y="360" text-anchor="middle" fill="#c7baa5" font-size="15">.github/agent.yml</text>
+              <text x="657" y="382" text-anchor="middle" fill="#c7baa5" font-size="15">.agents/skills, AGENTS.md, source diff</text>
+
+              <rect x="830" y="292" width="290" height="118" rx="20" fill="#1a1713" stroke="rgba(204,190,166,0.35)"/>
+              <text x="975" y="332" text-anchor="middle" fill="#f4efe7" font-size="22" font-weight="700">GitHub Outputs</text>
+              <text x="975" y="360" text-anchor="middle" fill="#c7baa5" font-size="15">inline review comments + sticky summary</text>
+              <text x="975" y="382" text-anchor="middle" fill="#c7baa5" font-size="15">or learning PR with bounded file changes</text>
+
+              <path d="M208 139 H252" stroke="url(#edge)" stroke-width="4" stroke-linecap="round"/>
+              <path d="M484 139 H528" stroke="url(#edge)" stroke-width="4" stroke-linecap="round"/>
+              <path d="M786 139 H830" stroke="url(#edge)" stroke-width="4" stroke-linecap="round"/>
+              <path d="M657 220 V292" stroke="url(#edge)" stroke-width="4" stroke-linecap="round"/>
+              <path d="M975 246 V292" stroke="url(#edge)" stroke-width="4" stroke-linecap="round"/>
+            </svg>
+            <div class="legend">
+              <span><i style="background:#48d5b5;"></i> deterministic workflow code</span>
+              <span><i style="background:#7bd88f;"></i> external event or repository state</span>
+              <span><i style="background:#c4b5fd;"></i> GitHub side effect boundary</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="slide" id="s3">
+          <div class="slide-header">
+            <div>
+              <div class="eyebrow">Slide 3</div>
+              <h2>Trigger points are intentionally narrow and map cleanly to two workflows</h2>
+              <p class="lede">The event dispatcher keeps the runtime contract simple: parse <code>GITHUB_EVENT_PATH</code>, build typed input, choose the workflow, and spawn the local Flue CLI without a shell. The MVP explicitly avoids <code>pull_request_target</code> for privileged review in v0.1.</p>
+            </div>
+            <div class="slide-id">GitHub Triggers</div>
+          </div>
+
+          <div class="grid-2">
+            <div class="panel">
+              <h3>Event routing</h3>
+              <table>
+                <thead>
+                  <tr><th>Event</th><th>Condition</th><th>Workflow</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><code>pull_request</code></td><td><code>opened</code>, <code>synchronize</code>, <code>reopened</code></td><td><code>pr-review</code></td></tr>
+                  <tr><td><code>pull_request</code></td><td><code>closed</code> and <code>merged == true</code></td><td><code>post-merge-learn</code></td></tr>
+                  <tr><td>manual</td><td><code>mode: review</code></td><td><code>pr-review</code> only</td></tr>
+                  <tr><td>manual</td><td><code>mode: learn</code></td><td><code>post-merge-learn</code> only</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="panel">
+              <h3>Runtime contract</h3>
+              <ul class="clean">
+                <li><code>AGENT_ACTION_PATH</code> holds the packaged action code and dependencies.</li>
+                <li><code>AGENT_WORKSPACE</code> is the checked-out consumer repository.</li>
+                <li><code>scripts/run.mjs</code> is precompiled and shipped in the tag; consumer repos never compile TypeScript.</li>
+                <li><code>pnpm install --prod --frozen-lockfile</code> runs only inside the action path.</li>
+              </ul>
+            </div>
+          </div>
+
+          <pre>spawn(
+  path.join(AGENT_ACTION_PATH, 'node_modules/.bin/flue'),
+  ['run', workflowName, '--target', 'node', '--root', AGENT_ACTION_PATH, '--input', JSON.stringify(input)],
+  { cwd: AGENT_ACTION_PATH, env: process.env, stdio: 'inherit' }
+);</pre>
+
+          <div class="callout warn">
+            <strong>Security posture:</strong> fork PRs without <code>OPENCODE_API_KEY</code> do not fail the job; review is skipped with a neutral outcome. That is safer than switching the example workflow to <code>pull_request_target</code> and widening the trust boundary.
+          </div>
+        </section>
+
+        <section class="slide" id="s4">
+          <div class="slide-header">
+            <div>
+              <div class="eyebrow">Slide 4</div>
+              <h2>Review is a five-stage pipeline with explicit schema boundaries</h2>
+              <p class="lede">The review path is designed as an executable state machine: deterministic pre-pass, orchestrator plan, parallel lenses, optional judge, then a single controlled post path. Invalid agent output is a workflow error, not a reason to improvise with prompt retries.</p>
+            </div>
+            <div class="slide-id">Review Flow</div>
+          </div>
+
+          <div class="grid-2">
+            <div class="stage-list">
+              <div class="stage"><div class="stage-num">1</div><div><strong>Pre-pass</strong><br>Skip draft, trivial, generated-only, or byte-identical diffs. Run <code>eslint</code>/<code>tsc</code> only for trusted sources; <code>semgrep</code> optional and off by default.</div></div>
+              <div class="stage"><div class="stage-num">2</div><div><strong>Orchestrator</strong><br>Cheap model sees full diff, PR metadata, and pre-pass findings, then emits structured lens selection and focus areas.</div></div>
+              <div class="stage"><div class="stage-num">3</div><div><strong>Lens fan-out</strong><br>Security, correctness, maintainability, tests, and docs run in parallel against the full diff with read/grep/glob access to the repo checkout.</div></div>
+              <div class="stage"><div class="stage-num">4</div><div><strong>Judge</strong><br>KEEP, WEAKEN, or DROP each finding; dedupe across lenses; enforce confidence and comment caps.</div></div>
+              <div class="stage"><div class="stage-num">5</div><div><strong>Post</strong><br>Create one GitHub review plus a sticky summary, with fingerprint markers on comments and patch-ID metadata on the summary.</div></div>
+            </div>
+
+            <div class="diagram">
+              <svg viewBox="0 0 520 560" role="img" aria-label="Review pipeline diagram">
+                <defs>
+                  <linearGradient id="pipe" x1="0%" x2="100%">
+                    <stop offset="0%" stop-color="#e7b45a"/>
+                    <stop offset="100%" stop-color="#48d5b5"/>
+                  </linearGradient>
+                </defs>
+                <rect x="70" y="24" width="380" height="78" rx="18" fill="#211b16" stroke="rgba(204,190,166,0.3)"/>
+                <text x="260" y="54" text-anchor="middle" fill="#f4efe7" font-size="22" font-weight="700">1. Deterministic pre-pass</text>
+                <text x="260" y="79" text-anchor="middle" fill="#c7baa5" font-size="14">skip checks, trusted-tool runs, patch-ID comparison</text>
+
+                <path d="M260 102 V130" stroke="url(#pipe)" stroke-width="4" stroke-linecap="round"/>
+
+                <rect x="70" y="130" width="380" height="78" rx="18" fill="#211b16" stroke="rgba(204,190,166,0.3)"/>
+                <text x="260" y="160" text-anchor="middle" fill="#f4efe7" font-size="22" font-weight="700">2. Orchestrator plan</text>
+                <text x="260" y="185" text-anchor="middle" fill="#c7baa5" font-size="14">whole diff in, structured focus plan out</text>
+
+                <path d="M260 208 V236" stroke="url(#pipe)" stroke-width="4" stroke-linecap="round"/>
+
+                <rect x="18" y="236" width="110" height="86" rx="16" fill="#1a2219" stroke="rgba(72,213,181,0.3)"/>
+                <text x="73" y="270" text-anchor="middle" fill="#f4efe7" font-size="16" font-weight="700">Security</text>
+                <text x="73" y="292" text-anchor="middle" fill="#c7baa5" font-size="12">full diff</text>
+                <rect x="144" y="236" width="110" height="86" rx="16" fill="#1a2219" stroke="rgba(72,213,181,0.3)"/>
+                <text x="199" y="270" text-anchor="middle" fill="#f4efe7" font-size="16" font-weight="700">Correctness</text>
+                <text x="199" y="292" text-anchor="middle" fill="#c7baa5" font-size="12">full diff</text>
+                <rect x="270" y="236" width="110" height="86" rx="16" fill="#1a2219" stroke="rgba(72,213,181,0.3)"/>
+                <text x="325" y="270" text-anchor="middle" fill="#f4efe7" font-size="16" font-weight="700">Maintain</text>
+                <text x="325" y="292" text-anchor="middle" fill="#c7baa5" font-size="12">full diff</text>
+                <rect x="396" y="236" width="110" height="86" rx="16" fill="#1a2219" stroke="rgba(72,213,181,0.3)"/>
+                <text x="451" y="270" text-anchor="middle" fill="#f4efe7" font-size="16" font-weight="700">Tests / Docs</text>
+                <text x="451" y="292" text-anchor="middle" fill="#c7baa5" font-size="12">full diff</text>
+
+                <path d="M260 322 V350" stroke="url(#pipe)" stroke-width="4" stroke-linecap="round"/>
+
+                <rect x="70" y="350" width="380" height="78" rx="18" fill="#1a1713" stroke="rgba(123,216,143,0.34)"/>
+                <text x="260" y="380" text-anchor="middle" fill="#f4efe7" font-size="22" font-weight="700">4. Judge pass</text>
+                <text x="260" y="405" text-anchor="middle" fill="#c7baa5" font-size="14">grounding, dedupe, cap, weaken/drop decisions</text>
+
+                <path d="M260 428 V456" stroke="url(#pipe)" stroke-width="4" stroke-linecap="round"/>
+
+                <rect x="70" y="456" width="380" height="78" rx="18" fill="#211b16" stroke="rgba(204,190,166,0.3)"/>
+                <text x="260" y="486" text-anchor="middle" fill="#f4efe7" font-size="22" font-weight="700">5. Single post path</text>
+                <text x="260" y="511" text-anchor="middle" fill="#c7baa5" font-size="14">GitHub review + sticky summary + metadata</text>
+              </svg>
+            </div>
+          </div>
+
+          <div class="grid-3">
+            <div class="panel">
+              <h3>Skip state</h3>
+              <p>Draft PRs, very small diffs, linguist-generated-only changes, and identical patch-IDs all bypass LLM spend.</p>
+            </div>
+            <div class="panel">
+              <h3>Finding schema</h3>
+              <p>Every finding must include target, severity, confidence, body, evidence, and lens. That keeps downstream logic deterministic.</p>
+            </div>
+            <div class="panel">
+              <h3>Posting contract</h3>
+              <p><code>postReview</code> validates diff targets before posting. Invalid inline comments are downgraded to summary-only instead of failing the whole run.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="slide" id="s5">
+          <div class="slide-header">
+            <div>
+              <div class="eyebrow">Slide 5</div>
+              <h2>Roles are explicit: orchestrator plans, lenses inspect, judge filters, analyst learns</h2>
+              <p class="lede">The plan is careful about agent boundaries. Each role has one job, one model tier, and one data contract. This is the main defense against letting the prompt layer quietly become the control plane.</p>
+            </div>
+            <div class="slide-id">Agent Roles</div>
+          </div>
+
+          <div class="grid-2">
+            <div class="panel">
+              <h3>Flue primitives in play</h3>
+              <table>
+                <thead>
+                  <tr><th>Primitive</th><th>Purpose here</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><code>defineAgent</code></td><td>workflow-bound runtime agent with local sandbox</td></tr>
+                  <tr><td><code>defineWorkflow</code></td><td>typed orchestration for <code>pr-review</code> and <code>post-merge-learn</code></td></tr>
+                  <tr><td><code>defineAgentProfile</code></td><td>orchestrator, lenses, judge, learning-analyst</td></tr>
+                  <tr><td><code>session.task</code></td><td>delegated subagent execution with validated result schemas</td></tr>
+                  <tr><td><code>local()</code></td><td>real shell and filesystem access where deterministic code needs it</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="panel">
+              <h3>Role map</h3>
+              <table>
+                <thead>
+                  <tr><th>Role</th><th>Reads</th><th>Writes or decides</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td>Orchestrator</td><td>whole diff, metadata, precheck findings</td><td>lens plan only</td></tr>
+                  <tr><td>Lens agents</td><td>whole diff, repo files via read/grep/glob, built-in skill, consumer rules</td><td>findings only</td></tr>
+                  <tr><td>Judge</td><td>all findings plus full diff</td><td>KEEP / WEAKEN / DROP, dedupe, caps</td></tr>
+                  <tr><td>Learning analyst</td><td>merged PR comments, AI comment markers, final diff</td><td>classifications only</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="grid-3">
+            <div class="panel">
+              <h3>Maintainability lens</h3>
+              <p>Not formatter style. Prettier/eslint own whitespace, imports, quotes, and other rule-backed issues. This lens focuses on naming, duplicated helpers, unclear boundaries, API consistency, and repo conventions.</p>
+            </div>
+            <div class="panel">
+              <h3>Docs lens</h3>
+              <p>Not a side script. It is a peer lens in the same pipeline. It posts <code>suggestion:</code> blocks only when target doc lines are already in the diff; otherwise it emits summary-only doc drift.</p>
+            </div>
+            <div class="panel">
+              <h3>Consumer rules</h3>
+              <p>Lens-specific repo rules live at <code>.agents/skills/pr-review-&lt;lens&gt;/rules.md</code>. In v0.1 they are markdown guidance, not executable skills.</p>
+            </div>
+            <div class="panel">
+              <h3>Model separation</h3>
+              <p>Reviewer models and the learning analyst must differ. The plan treats recursive self-training as an architecture risk, not a tuning detail.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="slide" id="s6">
+          <div class="slide-header">
+            <div>
+              <div class="eyebrow">Slide 6</div>
+              <h2>Review and learning jobs carry different permissions because they solve different problems</h2>
+              <p class="lede">This is the trust boundary slide. The review job is allowed to inspect and comment, never to mutate repository content. The learning job is allowed to open a proposal PR, but only after merge and only inside an allowlisted path set.</p>
+            </div>
+            <div class="slide-id">Permissions Split</div>
+          </div>
+
+          <div class="diagram">
+            <svg viewBox="0 0 1140 420" role="img" aria-label="Permissions split diagram">
+              <rect x="26" y="34" width="514" height="352" rx="24" fill="#211b16" stroke="rgba(72,213,181,0.35)"/>
+              <text x="283" y="78" text-anchor="middle" fill="#f4efe7" font-size="28" font-weight="700">PR Review Job</text>
+              <text x="283" y="112" text-anchor="middle" fill="#c7baa5" font-size="16">trigger: pull_request opened / synchronize / reopened</text>
+
+              <rect x="62" y="146" width="196" height="140" rx="18" fill="#151310" stroke="rgba(204,190,166,0.24)"/>
+              <text x="160" y="182" text-anchor="middle" fill="#f4efe7" font-size="18" font-weight="700">Permissions</text>
+              <text x="160" y="212" text-anchor="middle" fill="#c7baa5" font-size="15">contents: read</text>
+              <text x="160" y="236" text-anchor="middle" fill="#c7baa5" font-size="15">pull-requests: write</text>
+              <text x="160" y="260" text-anchor="middle" fill="#c7baa5" font-size="15">issues: write</text>
+
+              <rect x="290" y="146" width="214" height="140" rx="18" fill="#151310" stroke="rgba(204,190,166,0.24)"/>
+              <text x="397" y="182" text-anchor="middle" fill="#f4efe7" font-size="18" font-weight="700">Allowed behavior</text>
+              <text x="397" y="212" text-anchor="middle" fill="#c7baa5" font-size="15">read diff and repo files</text>
+              <text x="397" y="236" text-anchor="middle" fill="#c7baa5" font-size="15">run review workflow</text>
+              <text x="397" y="260" text-anchor="middle" fill="#c7baa5" font-size="15">post inline comments and summary</text>
+
+              <text x="283" y="330" text-anchor="middle" fill="#ff8f70" font-size="18" font-weight="700">Must never receive contents: write</text>
+
+              <rect x="600" y="34" width="514" height="352" rx="24" fill="#1a2219" stroke="rgba(123,216,143,0.35)"/>
+              <text x="857" y="78" text-anchor="middle" fill="#f4efe7" font-size="28" font-weight="700">Learning Job</text>
+              <text x="857" y="112" text-anchor="middle" fill="#c7baa5" font-size="16">trigger: pull_request closed where merged == true</text>
+
+              <rect x="636" y="146" width="196" height="140" rx="18" fill="#151310" stroke="rgba(204,190,166,0.24)"/>
+              <text x="734" y="182" text-anchor="middle" fill="#f4efe7" font-size="18" font-weight="700">Permissions</text>
+              <text x="734" y="212" text-anchor="middle" fill="#c7baa5" font-size="15">contents: write</text>
+              <text x="734" y="236" text-anchor="middle" fill="#c7baa5" font-size="15">pull-requests: write</text>
+              <text x="734" y="260" text-anchor="middle" fill="#c7baa5" font-size="15">issues: write</text>
+
+              <rect x="864" y="146" width="214" height="140" rx="18" fill="#151310" stroke="rgba(204,190,166,0.24)"/>
+              <text x="971" y="182" text-anchor="middle" fill="#f4efe7" font-size="18" font-weight="700">Allowed behavior</text>
+              <text x="971" y="212" text-anchor="middle" fill="#c7baa5" font-size="15">read merged discussion and diff</text>
+              <text x="971" y="236" text-anchor="middle" fill="#c7baa5" font-size="15">create bounded branch + commit</text>
+              <text x="971" y="260" text-anchor="middle" fill="#c7baa5" font-size="15">open learning PR</text>
+
+              <text x="857" y="330" text-anchor="middle" fill="#7bd88f" font-size="18" font-weight="700">Must never run on unmerged PR code</text>
+            </svg>
+          </div>
+
+          <div class="grid-2">
+            <div class="panel">
+              <h3>Trusted-source rules for project tools</h3>
+              <ul class="clean">
+                <li>Same repository head and base</li>
+                <li><code>OWNER</code>, <code>MEMBER</code>, or <code>COLLABORATOR</code></li>
+                <li>Not a bot, unless present in <code>trust.allowedBots</code></li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>Why it matters</h3>
+              <p><code>eslint</code>, <code>tsc</code>, and similar project tools are treated as code execution, because repo-controlled config and plugins can run arbitrary package code. That judgment is correct and should remain explicit in docs and tests.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="slide" id="s7">
+          <div class="slide-header">
+            <div>
+              <div class="eyebrow">Slide 7</div>
+              <h2>Learning is a bounded post-merge proposal loop, not self-modifying autonomy</h2>
+              <p class="lede">The learning workflow mines merged PR review discussion, classifies human comments, translates them into repo guidance updates, and opens a PR. It is deliberately conservative: no code edits, no auto-merge, and no global rule mutation unless configured.</p>
+            </div>
+            <div class="slide-id">Learning Loop</div>
+          </div>
+
+          <div class="grid-2">
+            <div class="diagram">
+              <svg viewBox="0 0 540 500" role="img" aria-label="Learning flow diagram">
+                <rect x="70" y="20" width="400" height="74" rx="18" fill="#211b16" stroke="rgba(204,190,166,0.3)"/>
+                <text x="270" y="50" text-anchor="middle" fill="#f4efe7" font-size="22" font-weight="700">1. Fetch merged PR context</text>
+                <text x="270" y="74" text-anchor="middle" fill="#c7baa5" font-size="14">AI comments, human comments, conversation, final diff</text>
+                <path d="M270 94 V122" stroke="#7bd88f" stroke-width="4" stroke-linecap="round"/>
+
+                <rect x="70" y="122" width="400" height="92" rx="18" fill="#1a2219" stroke="rgba(123,216,143,0.35)"/>
+                <text x="270" y="154" text-anchor="middle" fill="#f4efe7" font-size="22" font-weight="700">2. Classify with learning analyst</text>
+                <text x="270" y="178" text-anchor="middle" fill="#c7baa5" font-size="14">missed_by_ai, team_preference, false_positive_on_ai, context_only</text>
+                <text x="270" y="198" text-anchor="middle" fill="#c7baa5" font-size="14">confidence must clear learning.minSignalConfidence</text>
+                <path d="M270 214 V242" stroke="#7bd88f" stroke-width="4" stroke-linecap="round"/>
+
+                <rect x="70" y="242" width="400" height="104" rx="18" fill="#211b16" stroke="rgba(204,190,166,0.3)"/>
+                <text x="270" y="274" text-anchor="middle" fill="#f4efe7" font-size="22" font-weight="700">3. Reduce to file proposals</text>
+                <text x="270" y="298" text-anchor="middle" fill="#c7baa5" font-size="14">lens rules.md for missed or false positives</text>
+                <text x="270" y="318" text-anchor="middle" fill="#c7baa5" font-size="14">AGENTS.md learned conventions for team preference</text>
+                <path d="M270 346 V374" stroke="#7bd88f" stroke-width="4" stroke-linecap="round"/>
+
+                <rect x="70" y="374" width="400" height="96" rx="18" fill="#1a2219" stroke="rgba(123,216,143,0.35)"/>
+                <text x="270" y="406" text-anchor="middle" fill="#f4efe7" font-size="22" font-weight="700">4. Open learning PR</text>
+                <text x="270" y="430" text-anchor="middle" fill="#c7baa5" font-size="14">branch github-agent/learnings-from-pr-&lt;n&gt;</text>
+                <text x="270" y="450" text-anchor="middle" fill="#c7baa5" font-size="14">label agent-learning, citation table, human review required</text>
+              </svg>
+            </div>
+
+            <div class="panel">
+              <h3>Classification to output mapping</h3>
+              <table>
+                <thead>
+                  <tr><th>Classification</th><th>Target file</th><th>Result</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><code>missed_by_ai</code></td><td><code>.agents/skills/pr-review-&lt;lens&gt;/rules.md</code></td><td>new “do flag” guidance scoped to source path</td></tr>
+                  <tr><td><code>team_preference</code></td><td><code>AGENTS.md</code></td><td>append under <code>## Team Conventions (learned)</code></td></tr>
+                  <tr><td><code>false_positive_on_ai</code></td><td><code>.agents/skills/pr-review-&lt;lens&gt;/rules.md</code></td><td>“Do not flag” guidance with counter-example</td></tr>
+                  <tr><td><code>context_only</code></td><td>none</td><td>discard</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="callout">
+            <strong>Interpretation:</strong> the “learning” feature is better understood as repository guidance maintenance, not model fine-tuning. That distinction matters, because the output is auditable git history and markdown rules, not opaque behavior drift.
+          </div>
+        </section>
+
+        <section class="slide" id="s8">
+          <div class="slide-header">
+            <div>
+              <div class="eyebrow">Slide 8</div>
+              <h2>File reads and writes are deliberately narrow, and config editing stays in repo</h2>
+              <p class="lede">The MVP reads many files, but only a few are mutable by design. This is where the consumer repo boundary becomes concrete: source diff and rules are local files, not remote settings.</p>
+            </div>
+            <div class="slide-id">Files and Config</div>
+          </div>
+
+          <div class="grid-2">
+            <div class="panel">
+              <h3>Files the workflows read</h3>
+              <table>
+                <thead>
+                  <tr><th>Path</th><th>Used by</th><th>Why</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><code>.github/agent.yml</code></td><td>both workflows</td><td>models, lens toggles, thresholds, trust, learning, docs settings</td></tr>
+                  <tr><td><code>.agents/skills/pr-review-*/rules.md</code></td><td>lens agents</td><td>consumer-specific review guidance</td></tr>
+                  <tr><td>changed source files and unified diff</td><td>review workflow</td><td>whole-diff analysis and target validation</td></tr>
+                  <tr><td><code>AGENTS.md</code> / <code>CLAUDE.md</code></td><td>docs lens and learning</td><td>reviewable instructions and possible learning targets</td></tr>
+                  <tr><td>existing PR comments and summary metadata</td><td>review + learning</td><td>dedupe, patch-ID skip, AI-vs-human comment separation</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="panel">
+              <h3>Files the workflows may update</h3>
+              <table>
+                <thead>
+                  <tr><th>Path</th><th>Workflow</th><th>Constraint</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td>sticky summary comment</td><td>review</td><td>GitHub issue comment update in place</td></tr>
+                  <tr><td>inline review comments</td><td>review</td><td>GitHub review API only</td></tr>
+                  <tr><td><code>.agents/skills/**</code></td><td>learning</td><td>allowlisted, PR only</td></tr>
+                  <tr><td><code>AGENTS.md</code></td><td>learning</td><td>allowlisted, PR only</td></tr>
+                  <tr><td><code>CLAUDE.md</code></td><td>learning</td><td>allowlisted, PR only</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="panel">
+              <h3>How to edit <code>.github/agent.yml</code></h3>
+              <ul class="clean">
+                <li>Change per-role models under <code>model</code> and <code>model.perLens</code>.</li>
+                <li>Disable or narrow lenses under <code>review.lenses</code>.</li>
+                <li>Tune operational limits with <code>maxComments</code>, <code>maxConcurrentLensTasks</code>, and <code>lensTimeoutMs</code>.</li>
+                <li>Adjust trust with <code>trustedSource</code> and <code>allowedBots</code>.</li>
+                <li>Gate learning via <code>enabled</code>, <code>maxProposals</code>, <code>scope</code>, and <code>allowUpdates</code>.</li>
+                <li>Control docs review scope with <code>docs.include</code> and <code>docs.onlyIfDocInPR</code>.</li>
+              </ul>
+            </div>
+
+            <div class="panel">
+              <h3>Representative config</h3>
+              <pre>review:
+  lenses: [security, correctness, maintainability, tests, docs]
+  maxComments: 20
+  judge:
+    enabled: true
+  oversized:
+    threshold: { loc: 800, files: 30 }
+
+learning:
+  enabled: true
+  maxProposals: 10
+  allowUpdates: [.agents/skills/**, AGENTS.md, CLAUDE.md]
+
+docs:
+  include: ['README.md', 'docs/**/*.md', 'AGENTS.md', 'CLAUDE.md']</pre>
+            </div>
+          </div>
+        </section>
+
+        <section class="slide" id="s9">
+          <div class="slide-header">
+            <div>
+              <div class="eyebrow">Slide 9</div>
+              <h2>Failure handling is mostly degrade-in-place, with a few deliberate fail-closed points</h2>
+              <p class="lede">The plan avoids all-or-nothing behavior. Lens failures are reported and isolated; invalid inline targets are downgraded; identical diffs skip cleanly. The main fail-closed choice is around judge failure, where unjudged LLM findings are suppressed by default.</p>
+            </div>
+            <div class="slide-id">Failure Handling</div>
+          </div>
+
+          <div class="grid-3">
+            <div class="panel">
+              <h3>Review path degradations</h3>
+              <ul class="clean">
+                <li>Lens timeout becomes a <code>LensFailure</code>, not a workflow crash.</li>
+                <li>If every LLM lens fails, deterministic precheck findings may still post.</li>
+                <li>Invalid diff targets convert to summary-only findings.</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>Fail-closed choices</h3>
+              <ul class="clean">
+                <li><code>review.judge.failOpen</code> defaults to <code>false</code>.</li>
+                <li>Malformed agent output is treated as failure, not loosely parsed.</li>
+                <li>Untrusted PRs do not run project tools by default.</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>State and dedupe</h3>
+              <ul class="clean">
+                <li>Each comment gets <code>&lt;!-- github-agent:v1:hash=... --&gt;</code>.</li>
+                <li>Sticky summary stores hidden JSON metadata including patch-ID and head SHA.</li>
+                <li>Byte-identical diffs skip re-review.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="panel">
+              <h3>Guardrails that matter most</h3>
+              <table>
+                <thead>
+                  <tr><th>Guardrail</th><th>Why it exists</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td>no code file modifications in learning</td><td>keeps the “learning” loop in the domain of repo guidance, not code mutation</td></tr>
+                  <tr><td>analyst model differs from review models</td><td>reduces recursive self-training collapse risk</td></tr>
+                  <tr><td>mine collaborator comments only</td><td>limits poisoning from external PR feedback</td></tr>
+                  <tr><td>oversized fallback groups by file/package</td><td>preserves semantic context better than arbitrary chunking</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="callout risk">
+              <strong>Reviewer note:</strong> the hidden summary metadata becomes a quiet dependency for dedupe, skip behavior, and learning-source attribution. That is reasonable, but it means summary comment discovery and parsing should be treated as first-class test surface, not glue code.
+            </div>
+          </div>
+        </section>
+
+        <section class="slide" id="s10">
+          <div class="slide-header">
+            <div>
+              <div class="eyebrow">Slide 10</div>
+              <h2>Most architecture choices are sensible; the real debate is around operational risk and future pressure</h2>
+              <p class="lede">The plan already locks several non-trivial decisions. The table below separates what looks correct for v0.1 from the risks likely to surface first when usage widens.</p>
+            </div>
+            <div class="slide-id">Decisions and Risks</div>
+          </div>
+
+          <div class="panel">
+            <table>
+              <thead>
+                <tr><th>Decision</th><th>Why it is defensible</th><th>Primary risk or tradeoff</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Reusable action in same repo as code and release tags</td>
+                  <td>simple adoption path for consumers; release artifact is explicit</td>
+                  <td>tag hygiene matters because compiled artifacts are shipped in git history</td>
+                </tr>
+                <tr>
+                  <td>Workflow-as-code in TypeScript</td>
+                  <td>permissions, retries, dedupe, and posting remain testable</td>
+                  <td>more implementation complexity than a prompt-only system</td>
+                </tr>
+                <tr>
+                  <td>Whole-diff review by default</td>
+                  <td>better semantic context for agent review than raw chunking</td>
+                  <td>context pressure on oversized PRs remains a cost and latency risk</td>
+                </tr>
+                <tr>
+                  <td>Separate judge pass</td>
+                  <td>reduces hallucinated or duplicate findings before posting</td>
+                  <td>adds model cost and one more failure point</td>
+                </tr>
+                <tr>
+                  <td>Review job never gets <code>contents: write</code></td>
+                  <td>cleanest security boundary in the plan</td>
+                  <td>some future “auto-fix” ideas will be incompatible without a redesign</td>
+                </tr>
+                <tr>
+                  <td>Learning updates are PR-based markdown edits</td>
+                  <td>auditable, reviewable, and reversible</td>
+                  <td>duplicate or noisy rules can accumulate until a later pruning system exists</td>
+                </tr>
+                <tr>
+                  <td>Consumer customizations are markdown rules, not executable skills</td>
+                  <td>keeps v0.1 scope bounded and reduces dynamic behavior</td>
+                  <td>less expressive than some advanced users will want</td>
+                </tr>
+                <tr>
+                  <td>Skip privileged fork review in v0.1</td>
+                  <td>avoids dangerous <code>pull_request_target</code> patterns</td>
+                  <td>reduced coverage on external contributions</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="grid-2">
+            <div class="panel">
+              <h3>Top near-term risks</h3>
+              <ul class="clean">
+                <li>comment quality drift if consumer rule files become noisy</li>
+                <li>oversized diffs stressing latency, cost, and reviewer patience</li>
+                <li>GitHub API edge cases around inline target validation and batched posting</li>
+                <li>unclear ownership for learned conventions across multiple teams</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h3>What I would keep unchanged for MVP</h3>
+              <ul class="clean">
+                <li>the permission split</li>
+                <li>the no-shell dispatcher spawn contract</li>
+                <li>whole-diff default with grouped oversized fallback</li>
+                <li>learning as guidance PRs rather than autonomous fixes</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="slide" id="s11">
+          <div class="slide-header">
+            <div>
+              <div class="eyebrow">Slide 11</div>
+              <h2>Implementation phases are sequenced to lock the safety rails before the richer agent behavior</h2>
+              <p class="lede">The build plan is incremental in the right places: scaffold first, then shared plumbing, then single-lens review, then the full fan-out path, then learning, then release hardening. That keeps test coverage aligned with the architecture’s failure modes.</p>
+            </div>
+            <div class="slide-id">Phases</div>
+          </div>
+
+          <div class="grid-2">
+            <div class="panel">
+              <h3>Phase roadmap</h3>
+              <table>
+                <thead>
+                  <tr><th>Phase</th><th>Intent</th><th>Notable outputs</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td>0</td><td>Scaffold runtime and workflow skeleton</td><td><code>action.yml</code>, <code>scripts/run.ts</code>, stub <code>pr-review.ts</code></td></tr>
+                  <tr><td>1</td><td>Shared plumbing</td><td>config, diff, state, GitHub helpers, schemas, unit tests</td></tr>
+                  <tr><td>2</td><td>Single-lens MVP review</td><td>post path, summary updates, patch-ID write/read</td></tr>
+                  <tr><td>3</td><td>Full review path</td><td>orchestrator, all lenses, judge, docs lens, concurrency and caps</td></tr>
+                  <tr><td>4</td><td>Learning loop</td><td>learning analyst, proposal reducer, open learning PR tool</td></tr>
+                  <tr><td>5</td><td>Ship v0.1.0</td><td>release artifacts, docs, examples, dogfooding instructions</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="diagram">
+              <svg viewBox="0 0 540 380" role="img" aria-label="Phase timeline diagram">
+                <line x1="70" y1="190" x2="470" y2="190" stroke="rgba(204,190,166,0.25)" stroke-width="6" stroke-linecap="round"/>
+                <g>
+                  <circle cx="90" cy="190" r="24" fill="#211b16" stroke="#48d5b5" stroke-width="3"/>
+                  <text x="90" y="197" text-anchor="middle" fill="#f4efe7" font-size="16" font-weight="700">0</text>
+                  <text x="90" y="145" text-anchor="middle" fill="#c7baa5" font-size="12">scaffold</text>
+                </g>
+                <g>
+                  <circle cx="170" cy="190" r="24" fill="#211b16" stroke="#48d5b5" stroke-width="3"/>
+                  <text x="170" y="197" text-anchor="middle" fill="#f4efe7" font-size="16" font-weight="700">1</text>
+                  <text x="170" y="145" text-anchor="middle" fill="#c7baa5" font-size="12">plumbing</text>
+                </g>
+                <g>
+                  <circle cx="250" cy="190" r="24" fill="#211b16" stroke="#7bd88f" stroke-width="3"/>
+                  <text x="250" y="197" text-anchor="middle" fill="#f4efe7" font-size="16" font-weight="700">2</text>
+                  <text x="250" y="145" text-anchor="middle" fill="#c7baa5" font-size="12">single lens</text>
+                </g>
+                <g>
+                  <circle cx="330" cy="190" r="24" fill="#211b16" stroke="#7bd88f" stroke-width="3"/>
+                  <text x="330" y="197" text-anchor="middle" fill="#f4efe7" font-size="16" font-weight="700">3</text>
+                  <text x="330" y="145" text-anchor="middle" fill="#c7baa5" font-size="12">full review</text>
+                </g>
+                <g>
+                  <circle cx="410" cy="190" r="24" fill="#211b16" stroke="#f2c14e" stroke-width="3"/>
+                  <text x="410" y="197" text-anchor="middle" fill="#f4efe7" font-size="16" font-weight="700">4</text>
+                  <text x="410" y="145" text-anchor="middle" fill="#c7baa5" font-size="12">learning</text>
+                </g>
+                <g>
+                  <circle cx="490" cy="190" r="24" fill="#211b16" stroke="#f2c14e" stroke-width="3"/>
+                  <text x="490" y="197" text-anchor="middle" fill="#f4efe7" font-size="16" font-weight="700">5</text>
+                  <text x="490" y="145" text-anchor="middle" fill="#c7baa5" font-size="12">ship</text>
+                </g>
+                <rect x="74" y="240" width="430" height="76" rx="16" fill="#151310" stroke="rgba(204,190,166,0.24)"/>
+                <text x="289" y="270" text-anchor="middle" fill="#f4efe7" font-size="18" font-weight="700">Build order makes sense</text>
+                <text x="289" y="295" text-anchor="middle" fill="#c7baa5" font-size="14">state, diff parsing, and posting mechanics are established before the system depends on multi-agent behavior</text>
+              </svg>
+            </div>
+          </div>
+
+          <div class="callout">
+            <strong>Close:</strong> this MVP is strongest where it is most conservative: deterministic orchestration, explicit trust boundaries, PR-based learning, and a narrow writable surface. The review burden for implementation should concentrate on diff-state correctness, GitHub posting behavior, and rule-file hygiene.
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="footer">
+    <button type="button" id="prevBtn" aria-label="Previous slide">←</button>
+    <span id="progress">1 / 11</span>
+    <button type="button" id="nextBtn" aria-label="Next slide">→</button>
+  </div>
+
+  <script>
+    (function () {
+      const slides = Array.from(document.querySelectorAll(".slide"));
+      const navLinks = Array.from(document.querySelectorAll(".nav a"));
+      const progress = document.getElementById("progress");
+      const prevBtn = document.getElementById("prevBtn");
+      const nextBtn = document.getElementById("nextBtn");
+      let active = 0;
+
+      function sync() {
+        const midpoint = window.scrollY + (window.innerHeight * 0.4);
+        let index = slides.findIndex((slide, i) => {
+          const top = slide.offsetTop;
+          const bottom = top + slide.offsetHeight;
+          return midpoint >= top && midpoint < bottom;
+        });
+        if (index === -1) index = slides.length - 1;
+        active = index;
+        navLinks.forEach((link, i) => link.classList.toggle("active", i === active));
+        progress.textContent = (active + 1) + " / " + slides.length;
+      }
+
+      function go(step) {
+        const next = Math.max(0, Math.min(slides.length - 1, active + step));
+        slides[next].scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+
+      prevBtn.addEventListener("click", () => go(-1));
+      nextBtn.addEventListener("click", () => go(1));
+
+      window.addEventListener("scroll", sync, { passive: true });
+      window.addEventListener("resize", sync);
+      document.addEventListener("keydown", (event) => {
+        if (event.target && /input|textarea|select/i.test(event.target.tagName)) return;
+        if (event.key === "ArrowDown" || event.key === "ArrowRight" || event.key === "j") go(1);
+        if (event.key === "ArrowUp" || event.key === "ArrowLeft" || event.key === "k") go(-1);
+      });
+
+      sync();
+    }());
+  </script>
+</body>
+</html>

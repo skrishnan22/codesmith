@@ -1,0 +1,47 @@
+{
+  "name": "github-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "flue build --target node",
+    "check:types": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:pr-review": "vitest run tests/workflows/pr-review.test.ts",
+    "test:lib": "vitest run tests/lib",
+    "test:watch": "vitest",
+    "verify": "pnpm run test && pnpm run typecheck && pnpm run build",
+    "eval": "vitest run --config vitest.evals.config.ts"
+  },
+  "dependencies": {
+    "@flue/cli": "^1.0.0-beta.0",
+    "@flue/runtime": "^1.0.0-beta.0",
+    "@octokit/rest": "^22.0.0",
+    "hono": "^4.7.0",
+    "valibot": "^1.0.0",
+    "yaml": "^2.8.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.3.0",
+    "@types/node": "^24.0.0",
+    "typescript": "^6.0.0",
+    "vitest": "^4.1.0"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@11.7.0",
+  "pnpm": {
+    "ignoredBuiltDependencies": [
+      "@google/genai",
+      "@mongodb-js/zstd",
+      "esbuild",
+      "node-liblzma",
+      "protobufjs",
+      "sharp",
+      "workerd"
+    ]
+  }
+}
