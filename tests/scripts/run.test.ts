@@ -4,6 +4,7 @@ import {
   buildFlueInvocation,
   buildWorkflowInput,
   parseAgentMode,
+  parseDispatcherContext,
   runDispatcher,
   selectWorkflow,
 } from '../../scripts/run.js';
@@ -22,11 +23,45 @@ const event = {
   },
 };
 
+const dispatcherContext = {
+  mode: 'auto' as const,
+  eventName: 'pull_request',
+  eventPath: '/event.json',
+  workspace: '/work/repo',
+  actionPath: '/action/github-agent',
+  repository: 'fallback/repo',
+};
+
 describe('parseAgentMode', () => {
   it('defaults to auto and rejects unknown modes', () => {
     expect(parseAgentMode(undefined)).toBe('auto');
     expect(parseAgentMode('docs')).toBe('docs');
     expect(() => parseAgentMode('ship-it')).toThrow(/Invalid AGENT_MODE/);
+  });
+});
+
+describe('parseDispatcherContext', () => {
+  it('parses required env vars once and normalizes empty mode to auto', () => {
+    expect(
+      parseDispatcherContext({
+        AGENT_WORKSPACE: '/work/repo',
+        AGENT_ACTION_PATH: '/action/github-agent',
+        GITHUB_EVENT_PATH: '/event.json',
+        GITHUB_REPOSITORY: 'acme/widgets',
+        AGENT_MODE: '',
+      }),
+    ).toEqual({
+      mode: 'auto',
+      eventName: 'pull_request',
+      eventPath: '/event.json',
+      workspace: '/work/repo',
+      actionPath: '/action/github-agent',
+      repository: 'acme/widgets',
+    });
+  });
+
+  it('throws when required env vars are missing', () => {
+    expect(() => parseDispatcherContext({})).toThrow();
   });
 });
 
@@ -66,14 +101,9 @@ describe('buildWorkflowInput', () => {
   it('passes repository, PR, workspace, action path, and config path to Flue', () => {
     expect(
       buildWorkflowInput({
-        env: {
-          AGENT_WORKSPACE: '/work/repo',
-          AGENT_ACTION_PATH: '/action/github-agent',
-          GITHUB_REPOSITORY: 'fallback/repo',
-        },
+        ctx: dispatcherContext,
         event,
-        eventName: 'pull_request',
-        mode: 'auto',
+        workflow: 'pr-review',
       }),
     ).toEqual({
       eventName: 'pull_request',
@@ -96,19 +126,77 @@ describe('buildWorkflowInput', () => {
       configPath: '/work/repo/.github/agent.yml',
     });
   });
+
+  it('falls back to dispatcher repository when event payload omits it', () => {
+    expect(
+      buildWorkflowInput({
+        ctx: dispatcherContext,
+        event: { ...event, repository: undefined },
+        workflow: 'pr-review',
+      }),
+    ).toMatchObject({
+      repository: { owner: 'fallback', repo: 'repo', fullName: 'fallback/repo' },
+    });
+  });
+
+  it('returns empty input for forced learn runs without pull request payload', () => {
+    expect(
+      buildWorkflowInput({
+        ctx: { ...dispatcherContext, mode: 'learn' },
+        event: {},
+        workflow: 'post-merge-learn',
+      }),
+    ).toEqual({});
+  });
+
+  it('throws when pr-review input is missing required pull request fields', () => {
+    expect(() =>
+      buildWorkflowInput({
+        ctx: dispatcherContext,
+        event: { action: 'opened' },
+        workflow: 'pr-review',
+      }),
+    ).toThrow(/pr-review requires pull_request data/);
+  });
+
+  it('throws a clear error when explicit review or docs mode lacks pull request payload', () => {
+    expect(() =>
+      buildWorkflowInput({
+        ctx: { ...dispatcherContext, mode: 'review', eventName: 'workflow_dispatch' },
+        event: {},
+        workflow: 'pr-review',
+      }),
+    ).toThrow(/mode: review requires a pull_request payload/);
+
+    expect(() =>
+      buildWorkflowInput({
+        ctx: { ...dispatcherContext, mode: 'docs', eventName: 'workflow_dispatch' },
+        event: {},
+        workflow: 'pr-review',
+      }),
+    ).toThrow(/mode: docs requires a pull_request payload/);
+  });
+
+  it('throws a clear error when pull request payload is incomplete', () => {
+    expect(() =>
+      buildWorkflowInput({
+        ctx: dispatcherContext,
+        event: {
+          action: 'opened',
+          pull_request: { draft: false, merged: false },
+        },
+        workflow: 'pr-review',
+      }),
+    ).toThrow(/incomplete pull_request payload \(missing pull_request\.number, pull_request\.head\.sha\)/);
+  });
 });
 
 describe('buildFlueInvocation', () => {
   it('spawns the action-local Flue CLI without a shell', () => {
     const workflowInput = buildWorkflowInput({
-      env: {
-        AGENT_WORKSPACE: '/work/repo',
-        AGENT_ACTION_PATH: '/action/github-agent',
-        GITHUB_REPOSITORY: 'fallback/repo',
-      },
+      ctx: { ...dispatcherContext, mode: 'review' },
       event,
-      eventName: 'pull_request',
-      mode: 'review',
+      workflow: 'pr-review',
     });
 
     const invocation = buildFlueInvocation({

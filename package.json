@@ -5,13 +5,14 @@
   "type": "module",
   "scripts": {
     "build": "flue build --target node",
+    "build:dispatcher": "esbuild scripts/run.ts --bundle --platform=node --format=esm --packages=external --outfile=scripts/run.mjs",
     "check:types": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:pr-review": "vitest run tests/workflows/pr-review.test.ts",
     "test:lib": "vitest run tests/lib",
     "test:watch": "vitest",
-    "verify": "pnpm run test && pnpm run typecheck && pnpm run build",
+    "verify": "pnpm run test && pnpm run typecheck && pnpm run build && pnpm run build:dispatcher",
     "eval": "vitest run --config vitest.evals.config.ts"
   },
   "dependencies": {
@@ -26,6 +27,7 @@
   "devDependencies": {
     "@biomejs/biome": "^2.3.0",
     "@types/node": "^24.0.0",
+    "esbuild": "^0.25.0",
     "typescript": "^6.0.0",
     "vitest": "^4.1.0"
   },
