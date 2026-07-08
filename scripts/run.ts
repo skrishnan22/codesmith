@@ -1,58 +1,30 @@
 import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import {
+  AgentModeSchema,
+  DispatcherEnvSchema,
+  GitHubEventForRoutingSchema,
+  PostMergeLearnInputSchema,
+  WorkflowInputSchema,
+  type AgentMode,
+  type DispatcherContext,
+  type DispatcherWorkflowInput,
+  type GitHubEventForRouting,
+  type WorkflowName,
+} from '../src/schemas/dispatcher.js';
 
-export type WorkflowName = 'pr-review' | 'post-merge-learn';
-export type AgentMode = 'auto' | 'review' | 'learn' | 'docs';
+export type { AgentMode, DispatcherContext, GitHubEventForRouting, WorkflowInput, WorkflowName } from '../src/schemas/dispatcher.js';
+export type DispatcherEnv = NodeJS.ProcessEnv;
 
-export type DispatcherEnv = {
-  AGENT_MODE?: string;
-  AGENT_WORKSPACE?: string;
-  AGENT_ACTION_PATH?: string;
-  GITHUB_EVENT_PATH?: string;
-  GITHUB_EVENT_NAME?: string;
-  GITHUB_REPOSITORY?: string;
-  [key: string]: string | undefined;
-};
+/** @deprecated Use GitHubEventForRouting */
+export type GitHubPullRequestEvent = GitHubEventForRouting;
 
-export type GitHubPullRequestEvent = {
-  action?: string;
-  repository?: { full_name?: string };
-  pull_request?: {
-    number?: number;
-    draft?: boolean;
-    merged?: boolean;
-    head?: { sha?: string; repo?: { full_name?: string } };
-    base?: { sha?: string; repo?: { full_name?: string } };
-    author_association?: string;
-    user?: { login?: string };
-  };
-};
-
-export type WorkflowInput = {
-  eventName: string;
-  action: string | null;
-  mode: AgentMode;
-  repository: {
-    owner: string;
-    repo: string;
-    fullName: string;
-  };
-  pullRequest: {
-    number: number | null;
-    draft: boolean;
-    merged: boolean;
-    headSha: string | null;
-    baseSha: string | null;
-    headRepo: string | null;
-    baseRepo: string | null;
-    authorAssociation: string | null;
-    userLogin: string | null;
-  };
-  workspace: string;
-  actionPath: string;
-  configPath: string;
-};
+const EXPLICIT_MODE_WORKFLOW = {
+  review: 'pr-review',
+  docs: 'pr-review',
+  learn: 'post-merge-learn',
+} as const satisfies Record<Exclude<AgentMode, 'auto'>, WorkflowName>;
 
 type SpawnLike = (command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv; stdio: 'inherit' }) => {
   on(event: 'exit', listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
@@ -62,28 +34,54 @@ type SpawnLike = (command: string, args: string[], options: { cwd: string; env: 
 type ReadFileLike = (filePath: string, encoding: 'utf8') => Promise<string>;
 
 export function parseAgentMode(value: string | undefined): AgentMode {
-  if (value === undefined || value === '') return 'auto';
-  if (value === 'auto' || value === 'review' || value === 'learn' || value === 'docs') return value;
-  throw new Error(`Invalid AGENT_MODE "${value}". Expected auto, review, learn, or docs.`);
+  const mode = value === undefined || value === '' ? 'auto' : value;
+  const result = AgentModeSchema.safeParse(mode);
+  if (!result.success) {
+    throw new Error(`Invalid AGENT_MODE "${mode}". Expected auto, review, learn, or docs.`);
+  }
+  return result.data;
+}
+
+export function parseDispatcherContext(env: DispatcherEnv): DispatcherContext {
+  const parsed = DispatcherEnvSchema.parse({
+    AGENT_WORKSPACE: env.AGENT_WORKSPACE,
+    AGENT_ACTION_PATH: env.AGENT_ACTION_PATH,
+    GITHUB_EVENT_PATH: env.GITHUB_EVENT_PATH,
+    GITHUB_EVENT_NAME: env.GITHUB_EVENT_NAME,
+    GITHUB_REPOSITORY: env.GITHUB_REPOSITORY,
+    AGENT_MODE: env.AGENT_MODE,
+  });
+
+  return {
+    mode: parsed.AGENT_MODE,
+    eventName: parsed.GITHUB_EVENT_NAME,
+    eventPath: parsed.GITHUB_EVENT_PATH,
+    workspace: parsed.AGENT_WORKSPACE,
+    actionPath: parsed.AGENT_ACTION_PATH,
+    repository: parsed.GITHUB_REPOSITORY,
+  };
+}
+
+export function parseGitHubEventForRouting(raw: unknown): GitHubEventForRouting {
+  return GitHubEventForRoutingSchema.parse(raw);
 }
 
 export function selectWorkflow(input: {
   mode: AgentMode;
   eventName: string;
-  event: GitHubPullRequestEvent;
+  event: GitHubEventForRouting;
 }): WorkflowName | null {
-  if (input.mode === 'review' || input.mode === 'docs') return 'pr-review';
-  if (input.mode === 'learn') return 'post-merge-learn';
+  if (input.mode !== 'auto') {
+    return EXPLICIT_MODE_WORKFLOW[input.mode];
+  }
 
   if (input.eventName !== 'pull_request') return null;
-  if (
-    input.event.action === 'opened' ||
-    input.event.action === 'synchronize' ||
-    input.event.action === 'reopened'
-  ) {
+
+  const { action } = input.event;
+  if (action === 'opened' || action === 'synchronize' || action === 'reopened') {
     return 'pr-review';
   }
-  if (input.event.action === 'closed' && input.event.pull_request?.merged === true) {
+  if (action === 'closed' && input.event.pull_request?.merged === true) {
     return 'post-merge-learn';
   }
 
@@ -91,43 +89,52 @@ export function selectWorkflow(input: {
 }
 
 export function buildWorkflowInput(input: {
-  env: DispatcherEnv;
-  event: GitHubPullRequestEvent;
-  eventName: string;
-  mode: AgentMode;
-}): WorkflowInput {
-  const workspace = requiredEnv(input.env, 'AGENT_WORKSPACE');
-  const actionPath = requiredEnv(input.env, 'AGENT_ACTION_PATH');
-  const fullName = input.event.repository?.full_name ?? requiredEnv(input.env, 'GITHUB_REPOSITORY');
-  const [owner, repo] = splitRepository(fullName);
+  ctx: DispatcherContext;
+  event: GitHubEventForRouting;
+  workflow: WorkflowName;
+}): DispatcherWorkflowInput {
+  if (input.workflow === 'post-merge-learn' && !input.event.pull_request) {
+    return PostMergeLearnInputSchema.parse({});
+  }
+
+  if (input.workflow === 'pr-review' && !input.event.pull_request) {
+    throw missingPullRequestPayloadError(input.ctx, input.event);
+  }
+
+  const fullName = input.event.repository?.full_name ?? input.ctx.repository;
+  const { owner, repo } = splitRepository(fullName);
   const pr = input.event.pull_request;
 
-  return {
-    eventName: input.eventName,
-    action: input.event.action ?? null,
-    mode: input.mode,
-    repository: { owner, repo, fullName },
-    pullRequest: {
-      number: pr?.number ?? null,
-      draft: pr?.draft ?? false,
-      merged: pr?.merged ?? false,
-      headSha: pr?.head?.sha ?? null,
-      baseSha: pr?.base?.sha ?? null,
-      headRepo: pr?.head?.repo?.full_name ?? null,
-      baseRepo: pr?.base?.repo?.full_name ?? null,
-      authorAssociation: pr?.author_association ?? null,
-      userLogin: pr?.user?.login ?? null,
-    },
-    workspace,
-    actionPath,
-    configPath: path.join(workspace, '.github', 'agent.yml'),
-  };
+  try {
+    return WorkflowInputSchema.parse({
+      eventName: input.ctx.eventName,
+      action: input.event.action ?? null,
+      mode: input.ctx.mode,
+      repository: { owner, repo, fullName },
+      pullRequest: {
+        number: pr?.number,
+        draft: pr?.draft ?? false,
+        merged: pr?.merged ?? false,
+        headSha: pr?.head?.sha,
+        baseSha: pr?.base?.sha ?? null,
+        headRepo: pr?.head?.repo?.full_name ?? null,
+        baseRepo: pr?.base?.repo?.full_name ?? null,
+        authorAssociation: pr?.author_association ?? null,
+        userLogin: pr?.user?.login ?? null,
+      },
+      workspace: input.ctx.workspace,
+      actionPath: input.ctx.actionPath,
+      configPath: path.join(input.ctx.workspace, '.github', 'agent.yml'),
+    });
+  } catch (error) {
+    throw incompletePullRequestPayloadError(input.ctx, input.event, error);
+  }
 }
 
 export function buildFlueInvocation(input: {
   actionPath: string;
   workflow: WorkflowName;
-  workflowInput: WorkflowInput;
+  workflowInput: DispatcherWorkflowInput;
 }): { command: string; args: string[]; cwd: string } {
   return {
     command: path.join(input.actionPath, 'node_modules', '.bin', 'flue'),
@@ -151,20 +158,18 @@ export async function runDispatcher(
 ): Promise<number> {
   const read = deps.readFile ?? readFile;
   const spawnProcess = deps.spawn ?? spawn;
-  const mode = parseAgentMode(env.AGENT_MODE);
-  const eventPath = requiredEnv(env, 'GITHUB_EVENT_PATH');
-  const eventName = env.GITHUB_EVENT_NAME ?? 'pull_request';
-  const event = JSON.parse(await read(eventPath, 'utf8')) as GitHubPullRequestEvent;
-  const workflow = selectWorkflow({ mode, eventName, event });
+  const ctx = parseDispatcherContext(env);
+  const event = parseGitHubEventForRouting(JSON.parse(await read(ctx.eventPath, 'utf8')));
+  const workflow = selectWorkflow({ mode: ctx.mode, eventName: ctx.eventName, event });
 
   if (!workflow) {
-    deps.log?.log(`github-agent: no workflow for ${eventName}:${event.action ?? 'unknown'} in ${mode} mode`);
+    deps.log?.log(`github-agent: no workflow for ${ctx.eventName}:${event.action ?? 'unknown'} in ${ctx.mode} mode`);
     return 0;
   }
 
-  const workflowInput = buildWorkflowInput({ env, event, eventName, mode });
+  const workflowInput = buildWorkflowInput({ ctx, event, workflow });
   const invocation = buildFlueInvocation({
-    actionPath: workflowInput.actionPath,
+    actionPath: ctx.actionPath,
     workflow,
     workflowInput,
   });
@@ -187,16 +192,47 @@ export async function runDispatcher(
   });
 }
 
-function requiredEnv(env: DispatcherEnv, key: keyof DispatcherEnv): string {
-  const value = env[key];
-  if (!value) throw new Error(`Missing required environment variable ${String(key)}`);
-  return value;
-}
-
-function splitRepository(fullName: string): [owner: string, repo: string] {
+function splitRepository(fullName: string): { owner: string; repo: string } {
   const [owner, repo] = fullName.split('/');
   if (!owner || !repo) throw new Error(`Invalid repository full name "${fullName}"`);
-  return [owner, repo];
+  return { owner, repo };
+}
+
+function missingPullRequestPayloadError(ctx: DispatcherContext, event: GitHubEventForRouting): Error {
+  const action = event.action ?? 'unknown';
+
+  if (ctx.mode === 'review' || ctx.mode === 'docs') {
+    return new Error(
+      `mode: ${ctx.mode} requires a pull_request payload in the GitHub event (got ${ctx.eventName}:${action} without pull_request). Trigger this action from a pull_request event or provide a compatible workflow_dispatch payload.`,
+    );
+  }
+
+  return new Error(
+    `pr-review requires pull_request data in the GitHub event (got ${ctx.eventName}:${action} in ${ctx.mode} mode). Check the workflow trigger configuration.`,
+  );
+}
+
+function incompletePullRequestPayloadError(
+  ctx: DispatcherContext,
+  event: GitHubEventForRouting,
+  cause: unknown,
+): Error {
+  const pr = event.pull_request;
+  const missing: string[] = [];
+  if (pr?.number === undefined) missing.push('pull_request.number');
+  if (!pr?.head?.sha) missing.push('pull_request.head.sha');
+
+  if (missing.length === 0) {
+    return cause instanceof Error ? cause : new Error(String(cause));
+  }
+
+  const action = event.action ?? 'unknown';
+  const message =
+    ctx.mode === 'review' || ctx.mode === 'docs'
+      ? `mode: ${ctx.mode} received an incomplete pull_request payload (missing ${missing.join(', ')}) on ${ctx.eventName}:${action}.`
+      : `pr-review received an incomplete pull_request payload (missing ${missing.join(', ')}) on ${ctx.eventName}:${action} in ${ctx.mode} mode.`;
+
+  return new Error(message, { cause });
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

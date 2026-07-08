@@ -1865,6 +1865,38 @@ function isNotFoundError(error) {
 	return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
 }
 //#endregion
+//#region src/schemas/dispatcher-valibot.ts
+/** Valibot mirror of WorkflowInputSchema for Flue workflow registration. */
+var WorkflowInputValibotSchema = v.object({
+	eventName: v.string(),
+	action: v.nullable(v.string()),
+	mode: v.picklist([
+		"auto",
+		"review",
+		"learn",
+		"docs"
+	]),
+	repository: v.object({
+		owner: v.string(),
+		repo: v.string(),
+		fullName: v.string()
+	}),
+	pullRequest: v.object({
+		number: v.pipe(v.number(), v.integer(), v.minValue(1)),
+		draft: v.boolean(),
+		merged: v.boolean(),
+		headSha: v.string(),
+		baseSha: v.nullable(v.string()),
+		headRepo: v.nullable(v.string()),
+		baseRepo: v.nullable(v.string()),
+		authorAssociation: v.nullable(v.string()),
+		userLogin: v.nullable(v.string())
+	}),
+	workspace: v.string(),
+	actionPath: v.string(),
+	configPath: v.string()
+});
+//#endregion
 //#region src/workflows/pr-review.ts
 var pr_review_exports = /* @__PURE__ */ __exportAll({
 	PrReviewInputSchema: () => PrReviewInputSchema,
@@ -1882,35 +1914,7 @@ var pr_review_default = defineWorkflow({
 		model: process.env.AGENT_MODEL ?? "opencode/moonshotai/kimi-k2",
 		sandbox: local({ cwd: process.env.AGENT_WORKSPACE ?? process.cwd() })
 	})),
-	input: v.object({
-		eventName: v.string(),
-		action: v.nullable(v.string()),
-		mode: v.picklist([
-			"auto",
-			"review",
-			"learn",
-			"docs"
-		]),
-		repository: v.object({
-			owner: v.string(),
-			repo: v.string(),
-			fullName: v.string()
-		}),
-		pullRequest: v.object({
-			number: v.pipe(v.number(), v.integer(), v.minValue(1)),
-			draft: v.boolean(),
-			merged: v.boolean(),
-			headSha: v.string(),
-			baseSha: v.nullable(v.string()),
-			headRepo: v.nullable(v.string()),
-			baseRepo: v.nullable(v.string()),
-			authorAssociation: v.nullable(v.string()),
-			userLogin: v.nullable(v.string())
-		}),
-		workspace: v.string(),
-		actionPath: v.string(),
-		configPath: v.string()
-	}),
+	input: WorkflowInputValibotSchema,
 	output: v.union([v.object({
 		status: v.literal("posted"),
 		findings: v.number()

@@ -14,36 +14,12 @@ import type { SummaryState } from '../lib/state.js';
 import { runJsPrecheck } from '../lib/precheck.js';
 import { postReview as postReviewTool, readAgentConfig } from '../lib/tools.js';
 import { FindingSchema, type AgentConfig, type Finding, type ReviewLens } from '../schemas.js';
+import { WorkflowInputValibotSchema } from '../schemas/dispatcher-valibot.js';
 
 const agent = defineAgent(() => ({
   model: process.env.AGENT_MODEL ?? 'opencode/moonshotai/kimi-k2',
   sandbox: local({ cwd: process.env.AGENT_WORKSPACE ?? process.cwd() }),
 }));
-
-const FluePrReviewInputSchema = v.object({
-  eventName: v.string(),
-  action: v.nullable(v.string()),
-  mode: v.picklist(['auto', 'review', 'learn', 'docs']),
-  repository: v.object({
-    owner: v.string(),
-    repo: v.string(),
-    fullName: v.string(),
-  }),
-  pullRequest: v.object({
-    number: v.pipe(v.number(), v.integer(), v.minValue(1)),
-    draft: v.boolean(),
-    merged: v.boolean(),
-    headSha: v.string(),
-    baseSha: v.nullable(v.string()),
-    headRepo: v.nullable(v.string()),
-    baseRepo: v.nullable(v.string()),
-    authorAssociation: v.nullable(v.string()),
-    userLogin: v.nullable(v.string()),
-  }),
-  workspace: v.string(),
-  actionPath: v.string(),
-  configPath: v.string(),
-});
 
 const FluePrReviewOutputSchema = v.union([
   v.object({
@@ -58,7 +34,7 @@ const FluePrReviewOutputSchema = v.union([
 
 export default defineWorkflow({
   agent,
-  input: FluePrReviewInputSchema,
+  input: WorkflowInputValibotSchema,
   output: FluePrReviewOutputSchema,
   async run({ input, harness }) {
     const session = await harness.session();
