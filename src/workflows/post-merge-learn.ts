@@ -3,7 +3,7 @@ import { local } from '@flue/runtime/node';
 import * as v from 'valibot';
 
 const agent = defineAgent(() => ({
-  model: process.env.AGENT_MODEL ?? 'opencode/qwen/qwen3-coder',
+  model: process.env.AGENT_MODEL || 'opencode/qwen/qwen3-coder',
   sandbox: local({ cwd: process.env.AGENT_WORKSPACE ?? process.cwd() }),
 }));
 
